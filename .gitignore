@@ -1,0 +1,16 @@
+# 构建中间产物
+build/
+dist/
+
+# 本地工具链（体积大，按 README 自行放置）
+tools/
+
+# 镜像与内核
+*.iso
+*.wim
+*.esd
+
+# 临时与日志
+*.log
+*.tmp
+__pycache__/

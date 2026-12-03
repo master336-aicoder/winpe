@@ -1,0 +1,172 @@
+# -*- coding: utf-8 -*-
+"""
+NexPE M0：最小双启动 ISO 构建脚本。
+
+输入：官方 Windows 安装镜像（ISO）
+输出：dist/NexPE_M0_min.iso（UEFI + Legacy 双启动，进入 WinPE 命令行）
+
+设计约束（对应需求 FR-BLD-001/002/003/005/011）：
+- 每个外部命令校验返回码
+- 一律参数数组调用，不拼字符串
+- 全程绝对路径
+- 不依赖任何需要交互确认的提权机制
+"""
+import argparse
+import os
+import shutil
+import stat
+import subprocess
+import sys
+
+ROOT = r"D:\cework\winpe\winpe"
+TOOLS = os.path.join(ROOT, "tools")
+BUILD = os.path.join(ROOT, "build")
+DIST = os.path.join(ROOT, "dist")
+WIMLIB = os.path.join(TOOLS, "wimlib", "wimlib-imagex.exe")
+DEFAULT_SRC_ISO = r"C:\Users\Administrator\Downloads\Win11_25H2_Chinese_Simplified_x64.iso"
+OSCDIMG_CANDIDATES = [
+    r"C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe",
+    r"C:\Program Files\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe",
+]
+
+
+def run(cmd, what):
+    """执行外部命令，失败即终止。cmd 必须是 list。"""
+    assert isinstance(cmd, list), "命令必须使用参数数组"
+    print("[run] %s" % what)
+    p = subprocess.run(cmd, capture_output=True)
+    out = (p.stdout or b"").decode("utf-8", "replace")
+    err = (p.stderr or b"").decode("utf-8", "replace")
+    if p.returncode != 0:
+        print(out[-2000:])
+        print(err[-2000:])
+        raise SystemExit("[FAIL] %s 返回码 %d" % (what, p.returncode))
+    return out
+
+
+def ps(script, what):
+    return run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], what)
+
+
+def find_oscdimg():
+    for path in OSCDIMG_CANDIDATES:
+        if os.path.isfile(path):
+            return path
+    raise SystemExit("[FAIL] 未找到 oscdimg.exe，请先安装 Windows ADK 部署工具")
+
+
+def mount_iso(iso_path):
+    out = ps("$d = Mount-DiskImage -ImagePath '%s' -PassThru; "
+             "($d | Get-Volume).DriveLetter" % iso_path, "挂载源镜像")
+    letter = out.splitlines()[-1].strip() if out else ""
+    if not letter:
+        raise SystemExit("[FAIL] 无法获取源镜像盘符")
+    return letter + ":\\"
+
+
+def unmount_iso(iso_path):
+    ps("Dismount-DiskImage -ImagePath '%s'" % iso_path, "卸载源镜像")
+
+
+def force_rmtree(path):
+    """删除目录，自动清掉只读属性（源镜像复制的文件带只读位）。"""
+    def on_error(func, target, exc_info):
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+    shutil.rmtree(path, onerror=on_error)
+
+
+def copy_tree(src, dst):
+    if not os.path.isdir(src):
+        raise SystemExit("[FAIL] 源目录不存在: %s" % src)
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+
+
+def build(iso_path, out_name, compress):
+    if not os.path.isfile(iso_path):
+        raise SystemExit("[FAIL] 源镜像不存在: %s" % iso_path)
+    if not os.path.isfile(WIMLIB):
+        raise SystemExit("[FAIL] 未找到 wimlib: %s" % WIMLIB)
+    oscdimg = find_oscdimg()
+
+    iso_root = os.path.join(BUILD, "iso")
+    if os.path.isdir(iso_root):
+        force_rmtree(iso_root)
+    os.makedirs(iso_root)
+    os.makedirs(DIST, exist_ok=True)
+
+    src_drive = mount_iso(iso_path)
+    try:
+        src_boot_wim = os.path.join(src_drive, "sources", "boot.wim")
+        if not os.path.isfile(src_boot_wim):
+            raise SystemExit("[FAIL] 源镜像缺少 sources\\boot.wim")
+
+        # 1) 导出 WinPE 映像（index 1），得到最小内核
+        # --boot 必须加：否则 WIM 无可引导标记，bootmgr 会拒绝加载
+        kernel = os.path.join(BUILD, "Kernel.wim")
+        if os.path.isfile(kernel):
+            os.chmod(kernel, stat.S_IWRITE)
+            os.remove(kernel)
+        run([WIMLIB, "export", src_boot_wim, "1", kernel,
+             "--compress=%s" % compress, "--boot", "--check"], "导出 WinPE 内核")
+
+        # 2) 铺设 ISO 目录：引导文件 + 内核
+        for rel in ("bootmgr", "boot", "efi"):
+            src = os.path.join(src_drive, rel)
+            dst = os.path.join(iso_root, rel)
+            if os.path.isdir(src):
+                copy_tree(src, dst)
+            elif os.path.isfile(src):
+                shutil.copy2(src, dst)
+
+        sources = os.path.join(iso_root, "sources")
+        os.makedirs(sources, exist_ok=True)
+        shutil.copy2(kernel, os.path.join(sources, "boot.wim"))
+
+        # 3) 打包双启动 ISO
+        etfsboot = os.path.join(iso_root, "boot", "etfsboot.com")
+        efisys = os.path.join(iso_root, "efi", "microsoft", "boot", "efisys.bin")
+        for f in (etfsboot, efisys):
+            if not os.path.isfile(f):
+                raise SystemExit("[FAIL] 缺少引导文件: %s" % f)
+
+        out_iso = os.path.join(DIST, out_name)
+        run([oscdimg, "-m", "-o", "-u2", "-udfver102", "-h",
+             "-bootdata:2#p0,e,b%s#pEF,e,b%s" % (etfsboot, efisys),
+             "-lNexPE_M0", iso_root, out_iso], "打包 ISO")
+    finally:
+        unmount_iso(iso_path)
+
+    return os.path.join(DIST, out_name)
+
+
+def verify(iso_path):
+    size = os.path.getsize(iso_path)
+    with open(iso_path, "rb") as f:
+        f.seek(32768)
+        pvd = f.read(8)
+        f.seek(34816)
+        br = f.read(64)
+    ok_pvd = pvd[0] == 1 and pvd[1:6] == b"CD001"
+    ok_el = br[0] == 0 and b"EL TORITO SPECIFICATION" in br
+    print("[verify] 体积: %.2f MB" % (size / 1024 / 1024))
+    print("[verify] 主卷描述符: %s" % ("OK" if ok_pvd else "FAIL"))
+    print("[verify] El Torito 引导记录: %s" % ("OK" if ok_el else "FAIL"))
+    return ok_pvd and ok_el
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--iso", default=DEFAULT_SRC_ISO)
+    ap.add_argument("--out", default="NexPE_M0_min.iso")
+    ap.add_argument("--compress", default="LZX", choices=["LZX", "XPRESS", "LZMS", "none"])
+    args = ap.parse_args()
+
+    result = build(args.iso, args.out, args.compress)
+    if not verify(result):
+        raise SystemExit("[FAIL] ISO 校验未通过")
+    print("[done] %s" % result)
+
+
+if __name__ == "__main__":
+    main()
