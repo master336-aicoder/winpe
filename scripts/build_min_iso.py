@@ -82,7 +82,7 @@ def copy_tree(src, dst):
     shutil.copytree(src, dst, dirs_exist_ok=True)
 
 
-def build(iso_path, out_name, compress):
+def build(iso_path, out_name, compress, kernel_path=None):
     if not os.path.isfile(iso_path):
         raise SystemExit("[FAIL] 源镜像不存在: %s" % iso_path)
     if not os.path.isfile(WIMLIB):
@@ -101,14 +101,20 @@ def build(iso_path, out_name, compress):
         if not os.path.isfile(src_boot_wim):
             raise SystemExit("[FAIL] 源镜像缺少 sources\\boot.wim")
 
-        # 1) 导出 WinPE 映像（index 1），得到最小内核
+        # 1) 得到 WinPE 内核：优先用已裁剪的内核，否则从源镜像导出
         # --boot 必须加：否则 WIM 无可引导标记，bootmgr 会拒绝加载
         kernel = os.path.join(BUILD, "Kernel.wim")
-        if os.path.isfile(kernel):
-            os.chmod(kernel, stat.S_IWRITE)
-            os.remove(kernel)
-        run([WIMLIB, "export", src_boot_wim, "1", kernel,
-             "--compress=%s" % compress, "--boot", "--check"], "导出 WinPE 内核")
+        if kernel_path:
+            if not os.path.isfile(kernel_path):
+                raise SystemExit("[FAIL] 指定内核不存在: %s" % kernel_path)
+            print("[skip] 使用已裁剪内核: %s" % kernel_path)
+            kernel = kernel_path
+        else:
+            if os.path.isfile(kernel):
+                os.chmod(kernel, stat.S_IWRITE)
+                os.remove(kernel)
+            run([WIMLIB, "export", src_boot_wim, "1", kernel,
+                 "--compress=%s" % compress, "--boot", "--check"], "导出 WinPE 内核")
 
         # 2) 铺设 ISO 目录：引导文件 + 内核
         for rel in ("bootmgr", "boot", "efi"):
@@ -129,6 +135,14 @@ def build(iso_path, out_name, compress):
         for f in (etfsboot, efisys):
             if not os.path.isfile(f):
                 raise SystemExit("[FAIL] 缺少引导文件: %s" % f)
+
+        # 移除 bootfix.bin：它会让光盘引导前弹出 "Press any key to boot from CD or DVD"，
+        # 无键盘或无输入通道的自动化验证环境下会直接回退到 Boot Manager。
+        bootfix = os.path.join(iso_root, "boot", "bootfix.bin")
+        if os.path.isfile(bootfix):
+            os.chmod(bootfix, 0o666)
+            os.remove(bootfix)
+            print("[patch] 已移除 bootfix.bin，实现免按键引导")
 
         out_iso = os.path.join(DIST, out_name)
         run([oscdimg, "-m", "-o", "-u2", "-udfver102", "-h",
@@ -160,9 +174,10 @@ def main():
     ap.add_argument("--iso", default=DEFAULT_SRC_ISO)
     ap.add_argument("--out", default="NexPE_M0_min.iso")
     ap.add_argument("--compress", default="LZX", choices=["LZX", "XPRESS", "LZMS", "none"])
+    ap.add_argument("--kernel", default=None, help="使用已存在的内核 WIM，跳过导出")
     args = ap.parse_args()
 
-    result = build(args.iso, args.out, args.compress)
+    result = build(args.iso, args.out, args.compress, args.kernel)
     if not verify(result):
         raise SystemExit("[FAIL] ISO 校验未通过")
     print("[done] %s" % result)
