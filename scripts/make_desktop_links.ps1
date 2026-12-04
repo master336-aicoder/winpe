@@ -20,7 +20,10 @@ $items = @(
     @{ n = "使用说明";     t = "X:\Windows\System32\notepad.exe";   a = "X:\NexPE\README.txt";                i = "X:\Windows\System32\imageres.dll,23";  d = "外置工具目录规范" },
     @{ n = "工具控制台";   t = "X:\Windows\System32\cmd.exe";       a = "/k X:\NexPE\start.cmd";              i = "X:\Windows\System32\cmd.exe,0";        d = "文本版启动台（备用）" },
     @{ n = "扫描外置工具"; t = "X:\Windows\System32\wscript.exe"; a = "X:\NexPE\rescan.vbs";               i = "X:\Windows\System32\imageres.dll,2";   d = "扫描各盘 \NexPE\Tools 目录并生成桌面图标" },
-    @{ n = "工具目录";     t = "X:\NexPE\Tools";                   a = "";                                   i = "X:\Windows\System32\imageres.dll,3";   d = "浏览内置与外置工具目录" }
+    @{ n = "工具目录";     t = "X:\NexPE\Tools";                   a = "";                                   i = "X:\Windows\System32\imageres.dll,3";   d = "浏览内置与外置工具目录" },
+    @{ n = "更换壁纸";     t = "X:\Windows\System32\cmd.exe";       a = "/c X:\NexPE\wallpaper.cmd";        i = "X:\Windows\System32\imageres.dll,60";  d = "切换到下一张壁纸（支持 U 盘外置壁纸）" },
+    @{ n = "屏幕分辨率";   t = "X:\Program Files\WinXShell\WinXShell.exe"; a = "-code `"wxsUI('UI_Resolution')`""; i = "X:\Windows\System32\imageres.dll,84";  d = "调整屏幕分辨率与刷新率" },
+    @{ n = "系统设置";     t = "X:\Program Files\WinXShell\WinXShell.exe"; a = "-code `"wxsUI('UI_Settings')`"";   i = "X:\Windows\System32\imageres.dll,114"; d = "主题、壁纸与系统选项" }
 )
 
 foreach ($it in $items) {

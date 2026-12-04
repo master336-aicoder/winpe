@@ -34,6 +34,19 @@ echo.
 echo 合计: 分类 !TCAT! 个, 工具 !TTOOL! 个, 缺失 !TMISS! 项, 免配置 !TAUTO! 个, 驱动包 !TDRV! 个
 >> "%LOG%" echo 合计: 分类 !TCAT! 个, 工具 !TTOOL! 个, 缺失 !TMISS! 项, 免配置 !TAUTO! 个, 驱动包 !TDRV! 个
 echo.
+echo ==== 外置工具扫描（scan.cmd）====
+if exist "X:\NexPE\scan.cmd" (
+    set "NEXPE_QUIET=1"
+    call "X:\NexPE\scan.cmd"
+    set "NEXPE_QUIET="
+    echo rc=!ERRORLEVEL!
+    if exist "X:\NexPE\scan.log" type "X:\NexPE\scan.log"
+    echo 桌面目录:
+    dir /b /ad "X:\Users\Default\Desktop"
+) else (
+    echo   scan.cmd 缺失
+)
+echo.
 echo ==== 驱动加载试验 ====
 if exist "X:\NexPE\loaddrv.cmd" call "X:\NexPE\loaddrv.cmd" /quiet
 echo.

@@ -133,6 +133,9 @@ def inject_payload(kernel_path, selftest=False, run_app=None):
         # 仅验证用：先跑工具自检（窗口停留数十秒供截屏），再拉图形外壳
         lines.append("%SYSTEMROOT%\\System32\\cmd.exe, /c X:\\NexPE\\selftest.cmd")
     if os.path.isfile(winx_exe) and not selftest:
+        # 图形模式也要先跑驱动与工具扫描，读表/开始菜单才会自动就绪
+        lines.append('"X:\\Windows\\System32\\cmd.exe", /c X:\\NexPE\\loaddrv.cmd /quiet')
+        lines.append('"X:\\Windows\\System32\\cmd.exe", /c X:\\NexPE\\scan.cmd')
         # -regist -noaction：先注册 App Paths，WinXShell 内部调用自身命令依赖它
         lines.append('"X:\\Program Files\\WinXShell\\WinXShell.exe", -regist -noaction')
         # -shell 必顶：不带该参数 WinXShell 不会接管桌面，表现为黑屏

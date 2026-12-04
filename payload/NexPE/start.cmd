@@ -19,5 +19,8 @@ if not exist "%NEXPE_HOME%\.inited" (
     > "%NEXPE_HOME%\.inited" echo ok
 )
 
+rem 加载内置/外置驱动（网卡、存储控制器、USB、蓝牙）
+if exist "%NEXPE_HOME%\loaddrv.cmd" call "%NEXPE_HOME%\loaddrv.cmd" /quiet
+
 call "%NEXPE_HOME%\menu.cmd"
 exit /b 0

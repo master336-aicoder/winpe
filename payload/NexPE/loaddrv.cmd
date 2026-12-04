@@ -15,6 +15,7 @@ set "LOG=X:\NexPE\drivers.log"
 set /a TOTAL=0
 set /a OK=0
 set /a FAIL=0
+set /a NETN=0
 
 > "%LOG%" echo ===== NexPE 驱动加载 =====
 
@@ -24,6 +25,8 @@ for %%D in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
 rem 注意：WinPE 的 cmd 下 for /r 在此路径形态下不枚举子目录，改用 dir /s /b
         for /f "delims=" %%F in ('dir /s /b "%%D:\NexPE\Drivers\*.inf" 2^>nul') do (
             set /a TOTAL+=1
+            set "PF=%%F"
+            if not "!PF:\网卡\=!"=="!PF!" set /a NETN+=1
             if "%QUIET%"=="0" echo   正在加载 %%~nxF ...
             drvload.exe "%%F" >> "%LOG%" 2>&1
             if errorlevel 1 (
@@ -37,8 +40,8 @@ rem 注意：WinPE 的 cmd 下 for /r 在此路径形态下不枚举子目录，改用 dir /s /b
     )
 )
 
->> "%LOG%" echo 合计: 驱动包 !TOTAL! 个, 成功 !OK! 个, 失败 !FAIL! 个
-echo   [驱动加载] 扫描 !TOTAL! 个，成功 !OK! 个，失败 !FAIL! 个
+>> "%LOG%" echo 合计: 驱动包 !TOTAL! 个, 成功 !OK! 个, 失败 !FAIL! 个, 其中网卡 !NETN! 个
+echo   [驱动加载] 扫描 !TOTAL! 个，成功 !OK! 个，失败 !FAIL! 个（网卡 !NETN! 个）
 
 if "%QUIET%"=="1" goto :eof
 

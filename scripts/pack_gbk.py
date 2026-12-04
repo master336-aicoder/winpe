@@ -9,6 +9,8 @@ PAIRS = [
     ("selftest_src.cmd", os.path.join("payload", "NexPE", "selftest.cmd")),
     ("loaddrv_src.cmd", os.path.join("payload", "NexPE", "loaddrv.cmd")),
     ("rescan_src.vbs", os.path.join("payload", "NexPE", "rescan.vbs")),
+    ("wallpaper_src.cmd", os.path.join("payload", "NexPE", "wallpaper.cmd")),
+    ("scan_src.cmd", os.path.join("payload", "NexPE", "scan.cmd")),
 ]
 
 for src_rel, dst_rel in PAIRS:
