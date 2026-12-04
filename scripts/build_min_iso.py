@@ -130,8 +130,19 @@ def build(iso_path, out_name, compress, kernel_path=None):
         shutil.copy2(kernel, os.path.join(sources, "boot.wim"))
 
         # 3) 打包双启动 ISO
+        # 免按键引导需要两处都改，缺一不可：
+        #   BIOS 分支：删除 boot\bootfix.bin（bootmgr 读它决定是否提示按任意键）
+        #   UEFI 分支：改用 efisys_noprompt.bin（cdboot.efi 的非提示版本）
+        # 只改 bootfix.bin 时 BIOS 免按键，但 UEFI 仍由 efisys.bin 内的 cdboot.efi
+        # 弹出 "Press any key to boot from CD or DVD"，无人按键即回落 Boot Manager。
         etfsboot = os.path.join(iso_root, "boot", "etfsboot.com")
-        efisys = os.path.join(iso_root, "efi", "microsoft", "boot", "efisys.bin")
+        efisys_dir = os.path.join(iso_root, "efi", "microsoft", "boot")
+        efisys = os.path.join(efisys_dir, "efisys_noprompt.bin")
+        if not os.path.isfile(efisys):
+            efisys = os.path.join(efisys_dir, "efisys.bin")
+            print("[warn] 未找到 efisys_noprompt.bin，回退 efisys.bin（UEFI 将提示按键）")
+        else:
+            print("[patch] UEFI 使用 efisys_noprompt.bin，免按键引导")
         for f in (etfsboot, efisys):
             if not os.path.isfile(f):
                 raise SystemExit("[FAIL] 缺少引导文件: %s" % f)
@@ -142,10 +153,10 @@ def build(iso_path, out_name, compress, kernel_path=None):
         if os.path.isfile(bootfix):
             os.chmod(bootfix, 0o666)
             os.remove(bootfix)
-            print("[patch] 已移除 bootfix.bin，实现免按键引导")
+            print("[patch] 已移除 bootfix.bin，BIOS 分支免按键引导")
 
         out_iso = os.path.join(DIST, out_name)
-        run([oscdimg, "-m", "-o", "-u2", "-udfver102", "-h",
+        run([oscdimg, "-m", "-o", "-j1", "-h",
              "-bootdata:2#p0,e,b%s#pEF,e,b%s" % (etfsboot, efisys),
              "-lNexPE_M0", iso_root, out_iso], "打包 ISO")
     finally:
