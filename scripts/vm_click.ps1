@@ -2,7 +2,8 @@
 param(
     [string]$TitleLike = "NexPE",
     [double]$RelX = 0.5,
-    [double]$RelY = 0.5
+    [double]$RelY = 0.5,
+    [switch]$Double
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -47,4 +48,11 @@ Start-Sleep -Milliseconds 200
 Start-Sleep -Milliseconds 80
 [Win32Click]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # LEFTUP
 
-Write-Output ("已点击 ({0},{1})" -f $x, $y)
+if ($Double) {
+    Start-Sleep -Milliseconds 120
+    [Win32Click]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 80
+    [Win32Click]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+Write-Output ("已点击 ({0},{1}){2}" -f $x, $y, $(if ($Double) { " x2" } else { "" }))

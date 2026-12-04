@@ -96,15 +96,27 @@ def run_stdin(cmd, what, stdin_text):
     return out
 
 
-def inject_payload(kernel_path):
-    """把启动台负载注入 WIM：X:\\NexPE 与 X:\\Windows\\System32\\winpeshl.ini。
+def inject_payload(kernel_path, selftest=False, run_app=None):
+    """把图形 shell 负载注入 WIM。
+
+    注入内容：
+      1. X:\\NexPE            —— 内置工具清单、备用启动台、README、外置扫描脚本
+      2. X:\\Program Files\\WinXShell —— 原生 Windows 风格外壳（桌面/任务栏/开始菜单）
+      3. 桌面快捷方式       —— 同时写入 Default 用户与 SYSTEM 账户桌面，防 CSIDL 取错
+      4. System32\\comctl32.dll —— 通用控件库（原版 WinPE 只在 WinSxS 里有副本）
+      5. winpeshl.ini        —— 启动入口：wpeinit 初始化后直接拉起图形 shell，不闪 DOS 窗口
 
     winpeshl.ini 是 WinPE 的启动入口：没有它时 winpeshl 执行 startnet.cmd（只有 cmd），
-    有它时按 [LaunchApps] 拉起我们自己的启动台。
+    有它时按 [LaunchApps] 依次拉起。
     """
     payload = os.path.join(ROOT, "payload", "NexPE")
     if not os.path.isdir(payload):
         raise SystemExit("[FAIL] 缺少启动台负载: %s（先跑 scripts\\make_payload.py）" % payload)
+
+    desktop = os.path.join(ROOT, "payload", "Desktop")
+    winx = os.path.join(ROOT, "payload", "WinXShell")
+    winx_exe = os.path.join(winx, "WinXShell.exe")
+    comctl = os.path.join(BUILD, "gui", "comctl32.dll")
 
     out = os.path.join(BUILD, "Kernel.payload.wim")
     if os.path.exists(out):
@@ -114,17 +126,50 @@ def inject_payload(kernel_path):
     os.chmod(out, stat.S_IWRITE)
 
     ini = os.path.join(BUILD, "winpeshl.ini")
-    with open(ini, "w", encoding="ascii", newline="\r\n") as f:
-        f.write("[LaunchApps]\n")
-        f.write("%SYSTEMROOT%\\System32\\cmd.exe, /k X:\\NexPE\\start.cmd\n")
+    lines = ["[LaunchApps]"]
+    # -wait：wpeinit 初始化网络与 PnP 完成后，再启动图形外壳
+    lines.append("%SYSTEMROOT%\\System32\\wpeinit.exe, -wait")
+    if selftest:
+        # 仅验证用：先跑工具自检（窗口停留数十秒供截屏），再拉图形外壳
+        lines.append("%SYSTEMROOT%\\System32\\cmd.exe, /c X:\\NexPE\\selftest.cmd")
+    if os.path.isfile(winx_exe) and not selftest:
+        # -regist -noaction：先注册 App Paths，WinXShell 内部调用自身命令依赖它
+        lines.append('"X:\\Program Files\\WinXShell\\WinXShell.exe", -regist -noaction')
+        # -shell 必顶：不带该参数 WinXShell 不会接管桌面，表现为黑屏
+        lines.append('"X:\\Program Files\\WinXShell\\WinXShell.exe", -shell')
+        if selftest:
+            print("[patch] 自检模式：启动时先显示工具自检结果")
+    else:
+        if selftest:
+            pass
+        else:
+            print("[warn] 未找到 WinXShell，回退文本启动台")
+            lines.append("%SYSTEMROOT%\\System32\\cmd.exe, /k X:\\NexPE\\start.cmd")
 
-    cmds = ("add \"%s\" /NexPE\n" % payload) + \
-           ("add \"%s\" /Windows/System32/winpeshl.ini\n" % ini)
-    run_stdin([WIMLIB, "update", out, "1"], "注入启动台到 WIM", cmds)
+    if run_app:
+        print("[patch] 启动后直接拉起工具: %s" % run_app)
+        lines.append('"X:\\NexPE\\Tools\\%s"' % run_app)
+    with open(ini, "w", encoding="gbk", newline="\r\n") as f:
+        f.write("\n".join(lines) + "\n")
+
+    cmds = ["add \"%s\" /NexPE" % payload]
+    cmds.append("add \"%s\" /Windows/System32/winpeshl.ini" % ini)
+    if os.path.isdir(winx):
+        cmds.append("add \"%s\" \"/Program Files/WinXShell\"" % winx)
+    if os.path.isdir(desktop):
+        cmds.append("add \"%s\" /Users/Default/Desktop" % desktop)
+        cmds.append("add \"%s\" /Windows/System32/config/systemprofile/Desktop" % desktop)
+    if os.path.isfile(comctl):
+        cmds.append("add \"%s\" /Windows/System32/comctl32.dll" % comctl)
+    else:
+        print("[warn] 缺少 comctl32.dll，图形界面可能异常")
+
+    print("[info] 注入 %d 项到 WIM" % len(cmds))
+    run_stdin([WIMLIB, "update", out, "1"], "注入图形外壳到 WIM", "\n".join(cmds) + "\n")
     return out
 
 
-def build(iso_path, out_name, compress, kernel_path=None):
+def build(iso_path, out_name, compress, kernel_path=None, selftest=False, run_app=None):
     if not os.path.isfile(iso_path):
         raise SystemExit("[FAIL] 源镜像不存在: %s" % iso_path)
     if not os.path.isfile(WIMLIB):
@@ -171,7 +216,7 @@ def build(iso_path, out_name, compress, kernel_path=None):
         os.makedirs(sources, exist_ok=True)
 
         # 2.5) 注入启动台（启动菜单 + 内置工具），再把最终内核放进 sources
-        kernel = inject_payload(kernel)
+        kernel = inject_payload(kernel, selftest, run_app)
         shutil.copy2(kernel, os.path.join(sources, "boot.wim"))
 
         # 外置示例目录（首重示例 + 说明），用户拿到 ISO 就知道怎么加工具
@@ -239,9 +284,11 @@ def main():
     ap.add_argument("--out", default="NexPE_M0_min.iso")
     ap.add_argument("--compress", default="LZX", choices=["LZX", "XPRESS", "LZMS", "none"])
     ap.add_argument("--kernel", default=None, help="使用已存在的内核 WIM，跳过导出")
+    ap.add_argument("--selftest", action="store_true", help="启动时自动跑工具自检（仅验证用）")
+    ap.add_argument("--run", default=None, help="启动后直接拉起指定工具（相对 Tools 的路径）")
     args = ap.parse_args()
 
-    result = build(args.iso, args.out, args.compress, args.kernel)
+    result = build(args.iso, args.out, args.compress, args.kernel, args.selftest, args.run)
     if not verify(result):
         raise SystemExit("[FAIL] ISO 校验未通过")
     print("[done] %s" % result)

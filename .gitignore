@@ -4,9 +4,20 @@ dist/
 
 # 本地工具链（体积大，按 README 自行放置）
 tools/
-# 启动台内置工具描述文件需要入库（模式区分大小写关闭，故此例外放行）
-!payload/NexPE/Tools/
-!payload/NexPE_ext/Tools/
+
+# 启动台工具描述文件入库，工具二进制不入库（由 stage_petools.py 从 D:\PEtools 可重现生成）
+payload/NexPE/Tools/**
+!payload/NexPE/Tools/**/
+!payload/NexPE/Tools/**/tool.ini
+
+payload/NexPE_ext/Tools/**
+!payload/NexPE_ext/Tools/**/
+!payload/NexPE_ext/Tools/**/tool.ini
+
+# 驱动包不入库（由 stage_drivers.py 从本机 pnputil 导出可重现生成）
+payload/NexPE/Drivers/**
+!payload/NexPE/Drivers/**/
+!payload/NexPE/Drivers/README.txt
 
 # 镜像与内核
 *.iso

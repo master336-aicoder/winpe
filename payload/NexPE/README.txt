@@ -5,14 +5,15 @@
   内置工具：X:\NexPE\Tools\           （打包在 boot.wim 里，随 ISO 分发）
   外置工具：任意盘符下的 \NexPE\Tools\ （U 盘、移动硬盘、本地盘都行）
 
-  启动台会把所有盘符的 \NexPE\Tools\ 扫描一遍，每个子目录算一个工具。
+  启动台会把所有盘符的 \NexPE\Tools\ 扫描一遍，按「分类 / 工具」两级组织：
+  一级目录是分类，二级目录是工具，每个工具目录里一个 tool.ini。
   外置目录改完不用重新打包 ISO，按 R 重新扫描即可。
 
-二、一个工具 = 一个目录 + 一个 tool.ini
-  例：U:\NexPE\Tools\diskgenius\
-        tool.ini
-        DiskGenius.exe
-        其它 dll ...
+二、目录结构
+  \NexPE\Tools\00-内置工具\01-分区管理\tool.ini
+  \NexPE\Tools\02-磁盘工具\DiskGenius\tool.ini
+
+  一级目录下如果直接放 tool.ini，也会被当作自成一个分类的单项工具。
 
 三、tool.ini 字段
   Name=分区助手                  显示在菜单里的名字（必填）
@@ -27,17 +28,17 @@
   wim  Exec 填 wim 文件名，Args 填解包后要运行的程序相对路径。
        启动台会用 dism 把它解包到 X:\NexPE\wimtools\<编号>\ 再运行。
 
-五、内置工具清单（X:\NexPE\Tools）
-  01-diskpart      分区管理
-  02-dism          镜像部署 / WIM 备份还原
-  03-bcdboot       引导修复
-  04-chkdsk        磁盘检查
-  05-taskmgr       任务管理器
-  06-notepad       记事本
-  07-cmd           命令提示符
+五、内置工具清单（X:\NexPE\Tools\00-内置工具）
+  01-分区管理      分区管理（diskpart）
+  02-镜像部署      镜像部署 / WIM 备份还原
+  03-引导修复      引导修复
+  04-磁盘检查      磁盘检查
+  05-任务管理器    任务管理器
+  06-记事本        记事本
+  07-命令提示符    命令提示符
 
 六、扩充例子
-  想加 DiskGenius，把绿色版解压到 U:\NexPE\Tools\diskgenius\，
+  想加 DiskGenius，把绿色版解压到 U:\NexPE\Tools\02-磁盘工具\diskgenius\，
   再建 tool.ini：
 
     Name=DiskGenius
