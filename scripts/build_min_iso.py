@@ -82,6 +82,48 @@ def copy_tree(src, dst):
     shutil.copytree(src, dst, dirs_exist_ok=True)
 
 
+def run_stdin(cmd, what, stdin_text):
+    """执行外部命令，通过 stdin 传入命令列表（wimlib update 只接受一个 --command）。"""
+    assert isinstance(cmd, list), "命令必须使用参数数组"
+    print("[run] %s" % what)
+    p = subprocess.run(cmd, input=stdin_text.encode("utf-8"), capture_output=True)
+    out = (p.stdout or b"").decode("utf-8", "replace")
+    err = (p.stderr or b"").decode("utf-8", "replace")
+    if p.returncode != 0:
+        print(out[-2000:])
+        print(err[-2000:])
+        raise SystemExit("[FAIL] %s 返回码 %d" % (what, p.returncode))
+    return out
+
+
+def inject_payload(kernel_path):
+    """把启动台负载注入 WIM：X:\\NexPE 与 X:\\Windows\\System32\\winpeshl.ini。
+
+    winpeshl.ini 是 WinPE 的启动入口：没有它时 winpeshl 执行 startnet.cmd（只有 cmd），
+    有它时按 [LaunchApps] 拉起我们自己的启动台。
+    """
+    payload = os.path.join(ROOT, "payload", "NexPE")
+    if not os.path.isdir(payload):
+        raise SystemExit("[FAIL] 缺少启动台负载: %s（先跑 scripts\\make_payload.py）" % payload)
+
+    out = os.path.join(BUILD, "Kernel.payload.wim")
+    if os.path.exists(out):
+        os.chmod(out, stat.S_IWRITE)
+        os.remove(out)
+    shutil.copy2(kernel_path, out)
+    os.chmod(out, stat.S_IWRITE)
+
+    ini = os.path.join(BUILD, "winpeshl.ini")
+    with open(ini, "w", encoding="ascii", newline="\r\n") as f:
+        f.write("[LaunchApps]\n")
+        f.write("%SYSTEMROOT%\\System32\\cmd.exe, /k X:\\NexPE\\start.cmd\n")
+
+    cmds = ("add \"%s\" /NexPE\n" % payload) + \
+           ("add \"%s\" /Windows/System32/winpeshl.ini\n" % ini)
+    run_stdin([WIMLIB, "update", out, "1"], "注入启动台到 WIM", cmds)
+    return out
+
+
 def build(iso_path, out_name, compress, kernel_path=None):
     if not os.path.isfile(iso_path):
         raise SystemExit("[FAIL] 源镜像不存在: %s" % iso_path)
@@ -127,7 +169,18 @@ def build(iso_path, out_name, compress, kernel_path=None):
 
         sources = os.path.join(iso_root, "sources")
         os.makedirs(sources, exist_ok=True)
+
+        # 2.5) 注入启动台（启动菜单 + 内置工具），再把最终内核放进 sources
+        kernel = inject_payload(kernel)
         shutil.copy2(kernel, os.path.join(sources, "boot.wim"))
+
+        # 外置示例目录（首重示例 + 说明），用户拿到 ISO 就知道怎么加工具
+        ext = os.path.join(ROOT, "payload", "NexPE_ext")
+        if os.path.isdir(ext):
+            copy_tree(ext, os.path.join(iso_root, "NexPE"))
+            print("[patch] 已放入外置工具示例目录 \\NexPE\\Tools")
+        else:
+            print("[warn] 未找到外置示例目录，跳过")
 
         # 3) 打包双启动 ISO
         # 免按键引导需要两处都改，缺一不可：
@@ -156,7 +209,7 @@ def build(iso_path, out_name, compress, kernel_path=None):
             print("[patch] 已移除 bootfix.bin，BIOS 分支免按键引导")
 
         out_iso = os.path.join(DIST, out_name)
-        run([oscdimg, "-m", "-o", "-j1", "-h",
+        run([oscdimg, "-m", "-o", "-u1", "-udfver102", "-h",
              "-bootdata:2#p0,e,b%s#pEF,e,b%s" % (etfsboot, efisys),
              "-lNexPE_M0", iso_root, out_iso], "打包 ISO")
     finally:

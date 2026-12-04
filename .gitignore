@@ -4,6 +4,9 @@ dist/
 
 # 本地工具链（体积大，按 README 自行放置）
 tools/
+# 启动台内置工具描述文件需要入库（模式区分大小写关闭，故此例外放行）
+!payload/NexPE/Tools/
+!payload/NexPE_ext/Tools/
 
 # 镜像与内核
 *.iso
